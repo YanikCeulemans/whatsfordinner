@@ -16,6 +16,7 @@ import Common.Test.Amount as Amount
 import Common.Test.Extensions.Aff as AffE
 import Common.Test.Grocery as Grocery
 import Common.Test.GroceryId as GroceryId
+import Common.Test.GroceryList as GroceryList
 import Common.Test.Transport as Transport
 import Data.Date as Date
 import Data.Date.Component (Month(..))
@@ -199,6 +200,7 @@ spec = do
   Grocery.spec
   AffE.spec
   Transport.spec
+  GroceryList.spec
 
 main :: Effect Unit
 main = runSpecAndExitProcess [ consoleReporter ] spec

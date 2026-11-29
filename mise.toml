@@ -14,6 +14,14 @@ description = 'Serve the spa through parcel; reloads the browser when the bundle
 env = { COLUMNS = '120', LINES = '40' }
 run = 'parcel serve packages/spa/index.html'
 
+[tasks.dev-test]
+description = 'Run the tests in watch mode'
+run = 'watchexec -e purs,js -w packages -i output mise run test'
+
+[tasks.test]
+description = 'Run the tests'
+run = 'spago test'
+
 [tasks.bundle-spa]
 run = 'spago bundle -p spa --platform browser --bundle-type app --module Spa.Main'
 output = 'interleave'

@@ -24,7 +24,7 @@ module Common.GroceryList
   , groceries
   , isEmpty
   , lookup
-  , updateAsArray
+  , reorder
   ) where
 
 import Prelude
@@ -152,7 +152,7 @@ codec =
   unwrap (MkGroceryList x) = x
   wrap = MkGroceryList
 
--- | See `upsertEntry` but then given a sort index an entry id, description 
+-- | See `upsertEntry` but then given a sort index, an entry id, description 
 -- | and amount separately
 upsertGrocery'
   :: Maybe Int
@@ -266,25 +266,41 @@ partitionGroceriesOnChecked groceryList =
 clearCompleted :: GroceryList -> GroceryList
 clearCompleted = Lens.over _data $ Map.filter (not <<< entryChecked)
 
+reorder
+  :: forall a
+   . { source :: GroceryEntry
+     , target :: GroceryEntry
+     | a
+     }
+  -> GroceryList
+  -> GroceryList
 reorder { source, target } = Lens.over _data help
   where
-  sortIndex a b = compare (entrySortIndex $ snd a) (entrySortIndex $ snd b)
+  sortIndex a b = compare (entrySortIndex a) (entrySortIndex b)
   sortGroceries groceryMap =
     groceryMap
       # Map.toUnfoldable
+      # map snd
       # Array.sortBy sortIndex
+  toKvpWithIndex i grocery =
+    setEntrySortIndex i grocery
+      # \g -> Tuple (entryId g) g
   help groceryMap = Maybe.fromMaybe groceryMap do
     let
       sortedGroceries = sortGroceries groceryMap
-    pluckedSource <- ArrayE.pluck (snd >>> eq source) sortedGroceries
-    pluckedTarget <- ArrayE.pluck (snd >>> eq target) pluckedSource.rest
+    pluckedSource <- ArrayE.pluck (eq source) sortedGroceries
+    pluckedTarget <- ArrayE.pluck (eq target) pluckedSource.rest
     sourceInserted <- Array.insertAt
-      (entrySortIndex $ snd pluckedTarget.plucked)
+      (entrySortIndex pluckedTarget.plucked)
       pluckedSource.plucked
       pluckedTarget.rest
-    Array.insertAt (entrySortIndex $ snd pluckedSource.plucked
-    ?r
+    targetInserted <- Array.insertAt
+      (entrySortIndex pluckedSource.plucked)
+      pluckedTarget.plucked
+      sourceInserted
+    pure $ Map.fromFoldable $ Array.mapWithIndex toKvpWithIndex targetInserted
 
+{--
 updateAsArray
   :: ( Array (Tuple GroceryEntryId GroceryEntry)
        -> Array (Tuple GroceryEntryId GroceryEntry)
@@ -302,3 +318,4 @@ updateAsArray f = Lens.over _data help
   setIndex i pair = map (setEntrySortIndex i) pair
   sortIndex (Tuple _ a) (Tuple _ b) = compare (entrySortIndex a)
     (entrySortIndex b)
+--}

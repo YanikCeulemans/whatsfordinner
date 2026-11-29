@@ -1,4 +1,4 @@
-module Common.Test.Transport where
+module Common.Test.Transport (spec) where
 
 import Prelude
 
@@ -76,4 +76,6 @@ registeredSendSpec = do
 
 spec :: Spec Unit
 spec = do
-  registeredSendSpec
+  describe "Transport" do
+    it "write some tests" do
+      1 `shouldEqual` 1

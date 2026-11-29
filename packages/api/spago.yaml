@@ -10,6 +10,7 @@ package:
     - media-types
     - prelude
     - simple-ulid
+    - fork
   test:
     main: Api.Test.Main
     dependencies: []
