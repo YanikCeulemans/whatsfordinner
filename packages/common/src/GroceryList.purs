@@ -31,6 +31,7 @@ import Prelude
 
 import Common.Amount (Amount)
 import Common.Amount as Amount
+import Common.Extensions.Array as ArrayE
 import Common.GroceryEntryId (GroceryEntryId)
 import Common.GroceryListId (GroceryListId)
 import Common.Id as Id
@@ -264,6 +265,25 @@ partitionGroceriesOnChecked groceryList =
 
 clearCompleted :: GroceryList -> GroceryList
 clearCompleted = Lens.over _data $ Map.filter (not <<< entryChecked)
+
+reorder { source, target } = Lens.over _data help
+  where
+  sortIndex a b = compare (entrySortIndex $ snd a) (entrySortIndex $ snd b)
+  sortGroceries groceryMap =
+    groceryMap
+      # Map.toUnfoldable
+      # Array.sortBy sortIndex
+  help groceryMap = Maybe.fromMaybe groceryMap do
+    let
+      sortedGroceries = sortGroceries groceryMap
+    pluckedSource <- ArrayE.pluck (snd >>> eq source) sortedGroceries
+    pluckedTarget <- ArrayE.pluck (snd >>> eq target) pluckedSource.rest
+    sourceInserted <- Array.insertAt
+      (entrySortIndex $ snd pluckedTarget.plucked)
+      pluckedSource.plucked
+      pluckedTarget.rest
+    Array.insertAt (entrySortIndex $ snd pluckedSource.plucked
+    ?r
 
 updateAsArray
   :: ( Array (Tuple GroceryEntryId GroceryEntry)
