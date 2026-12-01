@@ -31,11 +31,18 @@ import Prelude
 
 import Common.Amount (Amount)
 import Common.Amount as Amount
-import Common.Extensions.Array as ArrayE
+import Common.Extensions.Array (pluck) as Array
 import Common.GroceryEntryId (GroceryEntryId)
 import Common.GroceryListId (GroceryListId)
 import Common.Id as Id
-import Data.Array as Array
+import Data.Array
+  ( findIndex
+  , fromFoldable
+  , insertAt
+  , mapWithIndex
+  , partition
+  , sortBy
+  ) as Array
 import Data.Codec.Argonaut (JsonCodec)
 import Data.Codec.Argonaut as CA
 import Data.Codec.Argonaut.Common as CAC
@@ -54,6 +61,7 @@ import Data.Profunctor (dimap)
 import Data.String.CaseInsensitive (CaseInsensitiveString(..))
 import Data.Tuple (Tuple(..), snd)
 import Data.Tuple.Nested ((/\))
+import Debug as Debug
 import Type.Prelude (Proxy(..))
 
 newtype GroceryEntry = MkGroceryEntry
@@ -288,17 +296,15 @@ reorder { source, target } = Lens.over _data help
   help groceryMap = Maybe.fromMaybe groceryMap do
     let
       sortedGroceries = sortGroceries groceryMap
-    pluckedSource <- ArrayE.pluck (eq source) sortedGroceries
-    pluckedTarget <- ArrayE.pluck (eq target) pluckedSource.rest
-    sourceInserted <- Array.insertAt
-      (entrySortIndex pluckedTarget.plucked)
-      pluckedSource.plucked
-      pluckedTarget.rest
-    targetInserted <- Array.insertAt
-      (entrySortIndex pluckedSource.plucked)
-      pluckedTarget.plucked
-      sourceInserted
-    pure $ Map.fromFoldable $ Array.mapWithIndex toKvpWithIndex targetInserted
+    { plucked, rest } <- Array.pluck (eq source) sortedGroceries
+    targetIndex <- Array.findIndex (eq target) rest
+    Debug.traceM
+      { sortedGroceries: map entryDescription sortedGroceries
+      , source: entryDescription source
+      , target: entryDescription target
+      }
+    updatedGroceries <- Array.insertAt targetIndex plucked rest
+    pure $ Map.fromFoldable $ Array.mapWithIndex toKvpWithIndex updatedGroceries
 
 {--
 updateAsArray
