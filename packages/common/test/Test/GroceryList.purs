@@ -41,52 +41,73 @@ genIds from to = liftEffect $ for (from .. to) genId
   where
   genId _ = Id.MkId <$> ULID.genULID ULIDE.prng
 
-reorderSpec :: Spec Unit
-reorderSpec =
-  describe "reorder" do
-    it "works" do
-      ids <- genIds 0 5
+groceryListWith
+  :: forall r m
+   . Functor m
+  => MonadEffect m
+  => { groceriesAmount :: Int | r }
+  -> m GroceryList
+groceryListWith { groceriesAmount }
+  | groceriesAmount < 1 = unsafeCrashWith
+      "groceries amount must be greater than 0"
+  | otherwise =
+      genIds 0 (groceriesAmount - 1)
+        <#> Array.mapWithIndex Tuple
+          >>> Array.foldl upsertGrocery emptyGroceryList
+      where
+      upsertGrocery groceryList (Tuple index id) =
+        snd $ GroceryList.upsertGrocery'
+          (Just index)
+          id
+          ("grocery " <> show index)
+          (Amount.unitless 1.0)
+          groceryList
+
+moveGrocerySpec :: Spec Unit
+moveGrocerySpec =
+  describe "move grocery" do
+    it "move grocery infrontOf works" do
+      sut <- groceryListWith { groceriesAmount: 6 }
       let
-        sut =
-          Array.foldl upsertGrocery emptyGroceryList
-            $ Array.mapWithIndex Tuple ids
-        groceries =
-          Array.sortBy
-            ( \a b -> compare
-                (GroceryList.entrySortIndex a)
-                (GroceryList.entrySortIndex b)
-            )
-            $ GroceryList.groceries sut
-        source = groceries !! 3 # orCrash
-        target = groceries !! 1 # orCrash
+        groceries = GroceryList.sortedGroceries sut
+        origin = groceries !! 3 # orCrash
+        destination = groceries !! 0 # orCrash # GroceryList.InfrontOf
         actual =
           map GroceryList.entryDescription
-            $ Array.sortBy
-                ( \a b -> compare (GroceryList.entrySortIndex a)
-                    (GroceryList.entrySortIndex b)
-                )
-            $ GroceryList.groceries
-            $ GroceryList.reorder { source, target } sut
+            $ GroceryList.sortedGroceries
+            $ GroceryList.moveGrocery { origin, destination } sut
       actual `shouldEqual`
-        [ "grocery 0"
-        , "grocery 3"
+        [ "grocery 3"
+        , "grocery 0"
         , "grocery 1"
         , "grocery 2"
         , "grocery 4"
         , "grocery 5"
         ]
+
+    it "move grocery behind works" do
+      sut <- groceryListWith { groceriesAmount: 6 }
+      let
+        groceries = GroceryList.sortedGroceries sut
+        origin = groceries !! 3 # orCrash
+        destination = groceries !! 5 # orCrash # GroceryList.Behind
+        actual =
+          map GroceryList.entryDescription
+            $ GroceryList.sortedGroceries
+            $ GroceryList.moveGrocery { origin, destination } sut
+      actual `shouldEqual`
+        [ "grocery 0"
+        , "grocery 1"
+        , "grocery 2"
+        , "grocery 4"
+        , "grocery 5"
+        , "grocery 3"
+        ]
   where
   crash _ = unsafeCrashWith "incorrect hardcoded index"
   orCrash = Maybe.fromMaybe' crash
-  upsertGrocery groceryList (Tuple index id) =
-    snd $ GroceryList.upsertGrocery'
-      (Just index)
-      id
-      ("grocery " <> show index)
-      (Amount.unitless 1.0)
-      groceryList
 
 spec :: Spec Unit
 spec =
   describe "GroceryList" do
-    reorderSpec
+    moveGrocerySpec

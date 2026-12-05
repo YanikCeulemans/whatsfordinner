@@ -1,6 +1,7 @@
 module Common.GroceryList
   ( GroceryEntry
   , GroceryList
+  , MoveDestination(..)
   , upsertEntry
   , codec
   , entryCodec
@@ -22,9 +23,10 @@ module Common.GroceryList
   , entryAmount
   , updateGroceries'
   , groceries
+  , sortedGroceries
   , isEmpty
   , lookup
-  , reorder
+  , moveGrocery
   ) where
 
 import Prelude
@@ -61,7 +63,6 @@ import Data.Profunctor (dimap)
 import Data.String.CaseInsensitive (CaseInsensitiveString(..))
 import Data.Tuple (Tuple(..), snd)
 import Data.Tuple.Nested ((/\))
-import Debug as Debug
 import Type.Prelude (Proxy(..))
 
 newtype GroceryEntry = MkGroceryEntry
@@ -139,6 +140,11 @@ _data = _groceryList <<< LensRecord.prop (Proxy @"data")
 
 groceries :: GroceryList -> Array GroceryEntry
 groceries = Lens.view _data >>> Map.values >>> Array.fromFoldable
+
+sortedGroceries :: GroceryList -> Array GroceryEntry
+sortedGroceries = groceries >>> Array.sortBy grocerySortIndex
+  where
+  grocerySortIndex a b = compare (entrySortIndex a) (entrySortIndex b)
 
 isEmpty :: GroceryList -> Boolean
 isEmpty = Lens.view _data >>> Map.isEmpty
@@ -274,54 +280,33 @@ partitionGroceriesOnChecked groceryList =
 clearCompleted :: GroceryList -> GroceryList
 clearCompleted = Lens.over _data $ Map.filter (not <<< entryChecked)
 
-reorder
-  :: forall a
-   . { source :: GroceryEntry
-     , target :: GroceryEntry
-     | a
+data MoveDestination target = InfrontOf target | Behind target
+
+destructureMoveDestination :: forall a. MoveDestination a -> Tuple a Int
+destructureMoveDestination = case _ of
+  InfrontOf target -> Tuple target 0
+  Behind target -> Tuple target 1
+
+moveGrocery
+  :: forall r
+   . { origin :: GroceryEntry
+     , destination :: MoveDestination GroceryEntry
+     | r
      }
   -> GroceryList
   -> GroceryList
-reorder { source, target } = Lens.over _data help
+moveGrocery { origin, destination } groceryList =
+  Lens.over _data help groceryList
   where
-  sortIndex a b = compare (entrySortIndex a) (entrySortIndex b)
-  sortGroceries groceryMap =
-    groceryMap
-      # Map.toUnfoldable
-      # map snd
-      # Array.sortBy sortIndex
   toKvpWithIndex i grocery =
     setEntrySortIndex i grocery
       # \g -> Tuple (entryId g) g
   help groceryMap = Maybe.fromMaybe groceryMap do
     let
-      sortedGroceries = sortGroceries groceryMap
-    { plucked, rest } <- Array.pluck (eq source) sortedGroceries
+      theSortedGroceries = sortedGroceries groceryList
+      Tuple target targetOffset = destructureMoveDestination destination
+    { plucked, rest } <- Array.pluck (eq origin) theSortedGroceries
     targetIndex <- Array.findIndex (eq target) rest
-    Debug.traceM
-      { sortedGroceries: map entryDescription sortedGroceries
-      , source: entryDescription source
-      , target: entryDescription target
-      }
-    updatedGroceries <- Array.insertAt targetIndex plucked rest
+    updatedGroceries <- Array.insertAt (targetIndex + targetOffset) plucked rest
     pure $ Map.fromFoldable $ Array.mapWithIndex toKvpWithIndex updatedGroceries
 
-{--
-updateAsArray
-  :: ( Array (Tuple GroceryEntryId GroceryEntry)
-       -> Array (Tuple GroceryEntryId GroceryEntry)
-     )
-  -> GroceryList
-  -> GroceryList
-updateAsArray f = Lens.over _data help
-  where
-  help groceryMap =
-    Map.fromFoldable
-      $ Array.mapWithIndex setIndex
-      $ f
-      $ Array.sortBy sortIndex
-      $ Map.toUnfoldable groceryMap
-  setIndex i pair = map (setEntrySortIndex i) pair
-  sortIndex (Tuple _ a) (Tuple _ b) = compare (entrySortIndex a)
-    (entrySortIndex b)
---}
