@@ -13,7 +13,7 @@ import Common.Space (Space)
 import Common.SpaceId (SpaceId)
 import Control.Monad.Rec.Class (forever)
 import Control.Monad.State (class MonadState)
-import Data.Array (fold, mapWithIndex)
+import Data.Array (fold, mapWithIndex, (:))
 import Data.Array as Array
 import Data.Function (on)
 import Data.Lens (Lens')
@@ -162,26 +162,25 @@ shiftEntry dos@{ source, target } entry =
   sourceIndex = GroceryList.entrySortIndex source.item
   targetIndex = GroceryList.entrySortIndex target.item
 
--- -- TODO: use update as array?
--- reorder dos@{ source, target } groceryList = do
---   GroceryList.updateAsArray
-
-endDrag
-  :: GroceryListState
-  -> Tuple (Map GroceryEntryId GroceryEntry) GroceryListState
+endDrag :: GroceryListState -> GroceryListState
 endDrag state =
   case state.dragState of
-    NotDragging -> Map.empty /\ state
-    DraggingOverNonTarget _ -> Map.empty /\ state { dragState = NotDragging }
+    NotDragging -> state
+    DraggingOverNonTarget _ -> state { dragState = NotDragging }
     DraggingOverTarget dos ->
-      modifiedGroceries /\ state
+      state
         { dragState = NotDragging
-        , groceryList = shifted
+        , groceryList = moveGrocery dos
         }
-      where
-      modifiedGroceries /\ shifted = GroceryList.updateGroceries'
-        (shiftEntry dos)
-        state.groceryList
+  where
+  moveGrocery { source, target } = Maybe.fromMaybe state.groceryList do
+    destination <-
+      case source.index - target.index of
+        n | n > 0 -> Just $ GroceryList.InfrontOf target.item
+        n | n < 0 -> Just $ GroceryList.Behind target.item
+        _n -> Nothing
+    pure $ GroceryList.moveGrocery { origin: source.item, destination }
+      state.groceryList
 
 getCheckedGroceries :: State -> Maybe (Array GroceryEntry)
 getCheckedGroceries s =
@@ -192,6 +191,21 @@ getCheckedGroceries s =
 clearCompleted :: GroceryListState -> GroceryListState
 clearCompleted state = state
   { groceryList = GroceryList.clearCompleted state.groceryList }
+
+calculateModifiedGroceries
+  :: GroceryListState -> GroceryListState -> Map GroceryEntryId GroceryEntry
+calculateModifiedGroceries oldState newState =
+  Map.fromFoldable
+    $ map toKvp
+    $ Array.foldl keepModified []
+    $ Array.zip oldGroceries newGroceries
+  where
+  oldGroceries = GroceryList.sortedGroceries oldState.groceryList
+  newGroceries = GroceryList.sortedGroceries newState.groceryList
+  keepModified acc (Tuple old new)
+    | old == new = acc
+    | otherwise = new : acc
+  toKvp x = Tuple (GroceryList.entryId x) x
 
 data Action
   = Initialize
@@ -473,7 +487,8 @@ component =
       state <- Lens.use _groceryListState
       for_ state \s@{ groceryListId } -> do
         let
-          modifiedGroceries /\ newState = endDrag s
+          newState = endDrag s
+          modifiedGroceries = calculateModifiedGroceries s newState
         Lens.assign _groceryListStateS newState
         void $ updateGroceries groceryListId $ syncWith modifiedGroceries
       where
